@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Check, Trash, Calendar, User, Edit } from 'lucide-react';
+import { Check, Trash, Calendar, User, Edit, CheckSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useProjects, Task } from '@/contexts/ProjectContext';
@@ -12,23 +12,33 @@ interface TaskCardProps {
   task: Task;
   projectId: string;
   onEdit?: (task: Task) => void;
+  onClick?: (task: Task) => void;
   isAdmin?: boolean;
 }
 
-const TaskCard: React.FC<TaskCardProps> = ({ task, projectId, onEdit, isAdmin = false }) => {
+const TaskCard: React.FC<TaskCardProps> = ({ task, projectId, onEdit, onClick, isAdmin = false }) => {
   const { completeTask, deleteTask } = useProjects();
 
-  const handleComplete = async () => {
+  const handleComplete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     await completeTask(projectId, task.id);
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     await deleteTask(projectId, task.id);
   };
 
-  const handleEdit = () => {
+  const handleEdit = (e: React.MouseEvent) => {
+    e.stopPropagation();
     if (onEdit) {
       onEdit(task);
+    }
+  };
+
+  const handleCardClick = () => {
+    if (onClick) {
+      onClick(task);
     }
   };
 
@@ -50,12 +60,20 @@ const TaskCard: React.FC<TaskCardProps> = ({ task, projectId, onEdit, isAdmin = 
   // Safely capitalize priority, ensuring it exists
   const capitalizedPriority = task.priority 
     ? task.priority.charAt(0).toUpperCase() + task.priority.slice(1) 
-    : 'Medium'; // Default to Medium if priority is undefined
+    : 'Medium';
+
+  const subtasks = task.subtasks || [];
+  const completedSubtasks = subtasks.filter(s => s.completed).length;
 
   return (
-    <Card className={`p-4 ${task.completed ? 'bg-green-50 border-green-100' : ''}`}>
+    <Card
+      onClick={handleCardClick}
+      className={`p-4 transition-all hover:shadow-md cursor-pointer ${
+        task.completed ? 'bg-green-50 border-green-100' : ''
+      }`}
+    >
       <div className="flex items-start justify-between">
-        <div className="space-y-1 flex-1">
+        <div className="space-y-1 flex-1 mr-2">
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className={`font-medium ${task.completed ? 'line-through text-gray-500' : ''}`}>
               {task.title}
@@ -69,9 +87,9 @@ const TaskCard: React.FC<TaskCardProps> = ({ task, projectId, onEdit, isAdmin = 
               {capitalizedPriority} Priority
             </Badge>
           </div>
-          <p className="text-sm text-gray-600">{task.description}</p>
+          <p className="text-sm text-gray-600 line-clamp-2">{task.description}</p>
           
-          <div className="flex flex-wrap gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             {task.dueDate && (
               <div className="flex items-center text-xs text-gray-500">
                 <Calendar size={14} className="mr-1" />
@@ -94,20 +112,28 @@ const TaskCard: React.FC<TaskCardProps> = ({ task, projectId, onEdit, isAdmin = 
                 </Tooltip>
               </TooltipProvider>
             )}
+
+            {subtasks.length > 0 && (
+              <Badge variant="secondary" className="text-[11px] font-normal flex items-center bg-gray-100">
+                <CheckSquare size={12} className="mr-1 text-gray-600" />
+                {completedSubtasks}/{subtasks.length} subtasks
+              </Badge>
+            )}
           </div>
           
           <p className="text-xs text-gray-500 mt-2">
             Created {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
           </p>
         </div>
-        <div className="flex gap-2">
+
+        <div className="flex gap-1.5" onClick={e => e.stopPropagation()}>
           {isAdmin && !task.completed && (
             <Button size="icon" variant="outline" className="h-8 w-8 text-blue-500 hover:text-blue-600" onClick={handleEdit}>
               <Edit size={16} />
             </Button>
           )}
           {!task.completed && (
-            <Button size="icon" variant="outline" className="h-8 w-8" onClick={handleComplete}>
+            <Button size="icon" variant="outline" className="h-8 w-8 text-green-600 hover:text-green-700" onClick={handleComplete}>
               <Check size={16} />
             </Button>
           )}

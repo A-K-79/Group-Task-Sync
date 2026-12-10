@@ -6,13 +6,14 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Notification, PersonalTask, Project, ProjectMembership, Task
+from .assistant import process_assistant_chat
+from .models import Notification, Project, ProjectMembership, Subtask, Task
 from .serializers import (
     LoginSerializer,
     NotificationSerializer,
-    PersonalTaskSerializer,
     ProjectSerializer,
     SignupSerializer,
+    SubtaskSerializer,
     TaskSerializer,
 )
 
@@ -22,13 +23,18 @@ def _user_payload(user):
         'id': str(user.id),
         'name': user.first_name,
         'email': user.email,
+        'isAdmin': user.is_staff or user.is_superuser,
     }
 
 
 def _project_queryset_for_user(user):
+    subtask_qs = Subtask.objects.select_related('created_by')
+    task_qs = Task.objects.select_related('assigned_to', 'created_by', 'completed_by').prefetch_related(
+        Prefetch('subtasks', queryset=subtask_qs)
+    )
     return Project.objects.filter(members=user).prefetch_related(
         'members',
-        Prefetch('tasks', queryset=Task.objects.select_related('assigned_to', 'created_by', 'completed_by')),
+        Prefetch('tasks', queryset=task_qs),
     )
 
 
@@ -55,7 +61,7 @@ def login(request):
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data['email']
     raw_password = serializer.validated_data['password']
-    user = User.objects.filter(email=email).first()
+    user = User.objects.filter(email__iexact=email).first() or User.objects.filter(username__iexact=email).first()
     if not user or not user.check_password(raw_password):
         user = None
     if not user:
@@ -81,8 +87,11 @@ def me(request):
 @permission_classes([IsAuthenticated])
 def projects(request):
     if request.method == 'GET':
-        serializer = ProjectSerializer(_project_queryset_for_user(request.user), many=True)
+        serializer = ProjectSerializer(_project_queryset_for_user(request.user), many=True, context={'request': request})
         return Response(serializer.data)
+
+    if not (request.user.is_staff or request.user.is_superuser):
+        return Response({'detail': 'Only admin users can create projects'}, status=status.HTTP_403_FORBIDDEN)
 
     project = Project.objects.create(
         name=request.data.get('name', ''),
@@ -90,7 +99,7 @@ def projects(request):
         admin=request.user,
     )
     ProjectMembership.objects.create(project=project, user=request.user)
-    serializer = ProjectSerializer(project)
+    serializer = ProjectSerializer(project, context={'request': request})
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -106,7 +115,7 @@ def project_update(request, project_id):
     project.name = request.data.get('name', project.name)
     project.description = request.data.get('description', project.description)
     project.save()
-    return Response(ProjectSerializer(project).data)
+    return Response(ProjectSerializer(project, context={'request': request}).data)
 
 
 @api_view(['POST'])
@@ -128,7 +137,7 @@ def project_add_member(request, project_id):
         return Response({'detail': 'User already a member'}, status=status.HTTP_400_BAD_REQUEST)
 
     Notification.objects.create(user=member, message=f'You were added to project "{project.name}"')
-    return Response(ProjectSerializer(project).data)
+    return Response(ProjectSerializer(project, context={'request': request}).data)
 
 
 @api_view(['POST'])
@@ -137,6 +146,9 @@ def project_create_task(request, project_id):
     project = Project.objects.filter(id=project_id, members=request.user).first()
     if not project:
         return Response({'detail': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    if project.admin_id != request.user.id:
+        return Response({'detail': 'Only the project admin can create main tasks'}, status=status.HTTP_403_FORBIDDEN)
 
     assigned_user = _as_optional_user(request.data.get('assignedTo'))
     if assigned_user and not project.members.filter(id=assigned_user.id).exists():
@@ -173,6 +185,8 @@ def project_task_update_delete(request, project_id, task_id):
         return Response({'detail': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
     if request.method == 'DELETE':
+        if project.admin_id != request.user.id:
+            return Response({'detail': 'Only project admin can delete tasks'}, status=status.HTTP_403_FORBIDDEN)
         task.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -218,38 +232,68 @@ def project_task_complete(request, project_id, task_id):
     return Response(TaskSerializer(task).data)
 
 
-@api_view(['GET', 'POST'])
+@api_view(['POST'])
 @permission_classes([IsAuthenticated])
-def personal_tasks(request):
-    if request.method == 'GET':
-        serializer = PersonalTaskSerializer(PersonalTask.objects.filter(owner=request.user), many=True)
-        return Response(serializer.data)
+def project_task_create_subtask(request, project_id, task_id):
+    project = Project.objects.filter(id=project_id, members=request.user).first()
+    if not project:
+        return Response({'detail': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
 
-    task = PersonalTask.objects.create(
-        owner=request.user,
-        title=request.data.get('title', ''),
-        description=request.data.get('description', ''),
+    if project.admin_id == request.user.id:
+        return Response({'detail': 'Project admin cannot create subtasks; subtasks are reserved for regular members'}, status=status.HTTP_403_FORBIDDEN)
+
+    task = Task.objects.filter(id=task_id, project=project).first()
+    if not task:
+        return Response({'detail': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    if task.assigned_to_id != request.user.id:
+        return Response({'detail': 'You can only create subtasks on tasks assigned to you'}, status=status.HTTP_403_FORBIDDEN)
+
+    title = (request.data.get('title') or '').strip()
+    if not title:
+        return Response({'detail': 'Subtask title cannot be empty'}, status=status.HTTP_400_BAD_REQUEST)
+
+    subtask = Subtask.objects.create(
+        task=task,
+        title=title,
+        created_by=request.user,
     )
-    return Response(PersonalTaskSerializer(task).data, status=status.HTTP_201_CREATED)
+    return Response(SubtaskSerializer(subtask).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated])
-def personal_task_update_delete(request, task_id):
-    task = PersonalTask.objects.filter(id=task_id, owner=request.user).first()
+def project_task_subtask_update_delete(request, project_id, task_id, subtask_id):
+    project = Project.objects.filter(id=project_id, members=request.user).first()
+    if not project:
+        return Response({'detail': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    task = Task.objects.filter(id=task_id, project=project).first()
     if not task:
         return Response({'detail': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
+    subtask = Subtask.objects.filter(id=subtask_id, task=task).first()
+    if not subtask:
+        return Response({'detail': 'Subtask not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    if subtask.created_by_id != request.user.id:
+        return Response({'detail': 'Subtasks are read-only for the admin. Only the member who created this subtask can modify it'}, status=status.HTTP_403_FORBIDDEN)
+
     if request.method == 'DELETE':
-        task.delete()
+        subtask.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    task.title = request.data.get('title', task.title)
-    task.description = request.data.get('description', task.description)
+    if 'title' in request.data:
+        new_title = (request.data.get('title') or '').strip()
+        if not new_title:
+            return Response({'detail': 'Subtask title cannot be empty'}, status=status.HTTP_400_BAD_REQUEST)
+        subtask.title = new_title
+
     if 'completed' in request.data:
-        task.completed = bool(request.data.get('completed'))
-    task.save()
-    return Response(PersonalTaskSerializer(task).data)
+        subtask.completed = bool(request.data.get('completed'))
+
+    subtask.save()
+    return Response(SubtaskSerializer(subtask).data)
 
 
 @api_view(['GET'])
@@ -278,3 +322,16 @@ def mark_notification_read(request, notification_id):
 def clear_read_notifications(request):
     Notification.objects.filter(user=request.user, read=True).delete()
     return Response({'success': True})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def assistant_chat(request):
+    messages = request.data.get('messages', [])
+    if not isinstance(messages, list):
+        return Response({'detail': 'messages must be a list'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    result = process_assistant_chat(request.user, messages, request)
+    response_status = status.HTTP_502_BAD_GATEWAY if result.get('error') else status.HTTP_200_OK
+    return Response(result, status=response_status)
+

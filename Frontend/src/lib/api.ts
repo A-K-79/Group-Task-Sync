@@ -22,7 +22,21 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
-    const message = errorBody?.detail || 'Request failed';
+    let message = 'Request failed';
+    if (errorBody) {
+      if (typeof errorBody.detail === 'string') {
+        message = errorBody.detail;
+      } else if (typeof errorBody === 'object') {
+        const messages = Object.entries(errorBody)
+          .map(([key, val]) => {
+            const valStr = Array.isArray(val) ? val.join(', ') : String(val);
+            return key === 'non_field_errors' || key === 'detail' ? valStr : `${key}: ${valStr}`;
+          });
+        if (messages.length > 0) {
+          message = messages.join('; ');
+        }
+      }
+    }
     throw new Error(message);
   }
 

@@ -35,20 +35,28 @@ const Dashboard = () => {
       <div className="container mx-auto px-4 py-8 flex-1">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-2xl font-bold">My Projects</h1>
-          <Button onClick={() => setIsCreateModalOpen(true)}>
-            <Plus size={16} className="mr-2" />
-            New Project
-          </Button>
+          {user?.isAdmin && (
+            <Button onClick={() => setIsCreateModalOpen(true)}>
+              <Plus size={16} className="mr-2" />
+              New Project
+            </Button>
+          )}
         </div>
         
         {userProjects.length === 0 ? (
           <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-8 text-center">
-            <h3 className="text-xl font-medium mb-3">No projects yet</h3>
-            <p className="text-gray-600 mb-6">Create your first project to get started!</p>
-            <Button onClick={() => setIsCreateModalOpen(true)}>
-              <Plus size={16} className="mr-2" />
-              Create Project
-            </Button>
+            <h3 className="text-xl font-medium mb-3">No projects assigned yet</h3>
+            <p className="text-gray-600 mb-6">
+              {user?.isAdmin
+                ? 'Create your first project to get started!'
+                : 'You have not been added to any projects by an admin yet.'}
+            </p>
+            {user?.isAdmin && (
+              <Button onClick={() => setIsCreateModalOpen(true)}>
+                <Plus size={16} className="mr-2" />
+                Create Project
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

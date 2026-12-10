@@ -10,6 +10,15 @@ export interface Notification {
   read: boolean;
 }
 
+export interface Subtask {
+  id: string;
+  title: string;
+  completed: boolean;
+  createdBy: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -22,14 +31,7 @@ export interface Task {
   assignedToName?: string;
   dueDate?: string;
   priority: 'low' | 'medium' | 'high';
-}
-
-export interface PersonalTask {
-  id: string;
-  title: string;
-  description: string;
-  completed: boolean;
-  createdAt: string;
+  subtasks?: Subtask[];
 }
 
 export interface AssignedProjectTask {
@@ -52,7 +54,6 @@ export interface Project {
 interface ProjectContextType {
   projects: Project[];
   notifications: Notification[];
-  personalTasks: PersonalTask[];
   assignedProjectTasks: AssignedProjectTask[];
   createProject: (name: string, description: string) => Promise<void>;
   editProject: (projectId: string, name: string, description: string) => Promise<boolean>;
@@ -77,12 +78,13 @@ interface ProjectContextType {
   deleteTask: (projectId: string, taskId: string) => Promise<void>;
   completeTask: (projectId: string, taskId: string) => Promise<void>;
   completeAssignedTask: (projectId: string, taskId: string) => Promise<boolean>;
-  createPersonalTask: (title: string, description?: string) => Promise<void>;
-  editPersonalTask: (taskId: string, title: string, description: string) => Promise<boolean>;
-  togglePersonalTask: (taskId: string) => Promise<void>;
-  deletePersonalTask: (taskId: string) => Promise<void>;
+  createSubtask: (projectId: string, taskId: string, title: string) => Promise<boolean>;
+  toggleSubtask: (projectId: string, taskId: string, subtaskId: string) => Promise<boolean>;
+  editSubtask: (projectId: string, taskId: string, subtaskId: string, title: string) => Promise<boolean>;
+  deleteSubtask: (projectId: string, taskId: string, subtaskId: string) => Promise<boolean>;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
   clearReadNotifications: () => Promise<void>;
+  refreshProjects: () => Promise<void>;
   hasUnreadNotifications: boolean;
 }
 
@@ -100,25 +102,21 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const { user, token } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [personalTasks, setPersonalTasks] = useState<PersonalTask[]>([]);
 
   const fetchData = useCallback(async () => {
     if (!token || !user) {
       setProjects([]);
       setNotifications([]);
-      setPersonalTasks([]);
       return;
     }
 
     try {
-      const [projectsData, notificationsData, personalTasksData] = await Promise.all([
+      const [projectsData, notificationsData] = await Promise.all([
         apiRequest<Project[]>('/projects', { token }),
         apiRequest<Notification[]>('/notifications', { token }),
-        apiRequest<PersonalTask[]>('/personal-tasks', { token }),
       ]);
       setProjects(projectsData);
       setNotifications(notificationsData);
-      setPersonalTasks(personalTasksData);
     } catch (error) {
       toast({
         title: 'Sync error',
@@ -363,91 +361,159 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return true;
   };
 
-  const createPersonalTask = async (title: string, description = '') => {
-    if (!token) return;
-    try {
-      const created = await apiRequest<PersonalTask>('/personal-tasks', {
-        method: 'POST',
-        token,
-        body: { title, description },
-      });
-      setPersonalTasks(prev => [...prev, created]);
-      toast({
-        title: 'Personal task created',
-        description: `Task "${title}" was added to your personal list`,
-      });
-    } catch (error) {
-      toast({
-        title: 'Create failed',
-        description: error instanceof Error ? error.message : 'Could not create personal task',
-        variant: 'destructive',
-      });
-    }
-  };
-
-  const editPersonalTask = async (taskId: string, title: string, description: string) => {
+  const createSubtask = async (projectId: string, taskId: string, title: string) => {
     if (!token) return false;
     try {
-      const updated = await apiRequest<PersonalTask>(`/personal-tasks/${taskId}`, {
-        method: 'PATCH',
+      const created = await apiRequest<Subtask>(`/projects/${projectId}/tasks/${taskId}/subtasks`, {
+        method: 'POST',
         token,
-        body: { title, description },
+        body: { title },
       });
-      setPersonalTasks(prev => prev.map(task => (task.id === taskId ? updated : task)));
+      setProjects(prev =>
+        prev.map(project =>
+          project.id === projectId
+            ? {
+                ...project,
+                tasks: project.tasks.map(task =>
+                  task.id === taskId
+                    ? { ...task, subtasks: [...(task.subtasks || []), created] }
+                    : task
+                ),
+              }
+            : project
+        )
+      );
       toast({
-        title: 'Personal task updated',
-        description: `Task "${title}" was updated`,
+        title: 'Subtask added',
+        description: `Subtask "${title}" has been created`,
       });
       return true;
     } catch (error) {
       toast({
-        title: 'Update failed',
-        description: error instanceof Error ? error.message : 'Could not update personal task',
+        title: 'Add subtask failed',
+        description: error instanceof Error ? error.message : 'Could not create subtask',
         variant: 'destructive',
       });
       return false;
     }
   };
 
-  const togglePersonalTask = async (taskId: string) => {
-    if (!token) return;
-    const task = personalTasks.find(taskItem => taskItem.id === taskId);
-    if (!task) return;
+  const toggleSubtask = async (projectId: string, taskId: string, subtaskId: string) => {
+    if (!token) return false;
+    const task = projects.find(p => p.id === projectId)?.tasks.find(t => t.id === taskId);
+    const subtask = task?.subtasks?.find(s => s.id === subtaskId);
+    if (!subtask) return false;
+
     try {
-      const updated = await apiRequest<PersonalTask>(`/personal-tasks/${taskId}`, {
+      const updated = await apiRequest<Subtask>(`/projects/${projectId}/tasks/${taskId}/subtasks/${subtaskId}`, {
         method: 'PATCH',
         token,
-        body: { completed: !task.completed },
+        body: { completed: !subtask.completed },
       });
-      setPersonalTasks(prev => prev.map(taskItem => (taskItem.id === taskId ? updated : taskItem)));
+      setProjects(prev =>
+        prev.map(project =>
+          project.id === projectId
+            ? {
+                ...project,
+                tasks: project.tasks.map(taskItem =>
+                  taskItem.id === taskId
+                    ? {
+                        ...taskItem,
+                        subtasks: (taskItem.subtasks || []).map(s => (s.id === subtaskId ? updated : s)),
+                      }
+                    : taskItem
+                ),
+              }
+            : project
+        )
+      );
+      return true;
     } catch (error) {
       toast({
         title: 'Update failed',
-        description: error instanceof Error ? error.message : 'Could not update personal task',
+        description: error instanceof Error ? error.message : 'Could not update subtask',
         variant: 'destructive',
       });
+      return false;
     }
   };
 
-  const deletePersonalTask = async (taskId: string) => {
-    if (!token) return;
-    const task = personalTasks.find(taskItem => taskItem.id === taskId);
+  const editSubtask = async (projectId: string, taskId: string, subtaskId: string, title: string) => {
+    if (!token) return false;
     try {
-      await apiRequest(`/personal-tasks/${taskId}`, {
+      const updated = await apiRequest<Subtask>(`/projects/${projectId}/tasks/${taskId}/subtasks/${subtaskId}`, {
+        method: 'PATCH',
+        token,
+        body: { title },
+      });
+      setProjects(prev =>
+        prev.map(project =>
+          project.id === projectId
+            ? {
+                ...project,
+                tasks: project.tasks.map(taskItem =>
+                  taskItem.id === taskId
+                    ? {
+                        ...taskItem,
+                        subtasks: (taskItem.subtasks || []).map(s => (s.id === subtaskId ? updated : s)),
+                      }
+                    : taskItem
+                ),
+              }
+            : project
+        )
+      );
+      toast({
+        title: 'Subtask updated',
+        description: 'Subtask title has been updated',
+      });
+      return true;
+    } catch (error) {
+      toast({
+        title: 'Permission denied',
+        description: error instanceof Error ? error.message : 'Could not edit subtask',
+        variant: 'destructive',
+      });
+      return false;
+    }
+  };
+
+  const deleteSubtask = async (projectId: string, taskId: string, subtaskId: string) => {
+    if (!token) return false;
+    try {
+      await apiRequest(`/projects/${projectId}/tasks/${taskId}/subtasks/${subtaskId}`, {
         method: 'DELETE',
         token,
       });
-      setPersonalTasks(prev => prev.filter(taskItem => taskItem.id !== taskId));
+      setProjects(prev =>
+        prev.map(project =>
+          project.id === projectId
+            ? {
+                ...project,
+                tasks: project.tasks.map(taskItem =>
+                  taskItem.id === taskId
+                    ? {
+                        ...taskItem,
+                        subtasks: (taskItem.subtasks || []).filter(s => s.id !== subtaskId),
+                      }
+                    : taskItem
+                ),
+              }
+            : project
+        )
+      );
       toast({
-        title: 'Personal task deleted',
-        description: task ? `Task "${task.title}" was removed from your personal list` : 'Task removed',
+        title: 'Subtask deleted',
+        description: 'Subtask was removed',
       });
+      return true;
     } catch (error) {
       toast({
-        title: 'Delete failed',
-        description: error instanceof Error ? error.message : 'Could not delete personal task',
+        title: 'Permission denied',
+        description: error instanceof Error ? error.message : 'Could not delete subtask',
         variant: 'destructive',
       });
+      return false;
     }
   };
 
@@ -509,7 +575,6 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const value = {
     projects,
     notifications,
-    personalTasks,
     assignedProjectTasks,
     createProject,
     editProject,
@@ -519,12 +584,13 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     deleteTask,
     completeTask,
     completeAssignedTask,
-    createPersonalTask,
-    editPersonalTask,
-    togglePersonalTask,
-    deletePersonalTask,
+    createSubtask,
+    toggleSubtask,
+    editSubtask,
+    deleteSubtask,
     markNotificationAsRead,
     clearReadNotifications,
+    refreshProjects: fetchData,
     hasUnreadNotifications,
   };
 

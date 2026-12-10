@@ -11,8 +11,8 @@ import { useAuth } from "./contexts/AuthContext";
 import Index from "./pages/Index";
 import Dashboard from "./pages/Dashboard";
 import ProjectPage from "./pages/ProjectPage";
-import PersonalTodo from "./pages/PersonalTodo";
 import NotFound from "./pages/NotFound";
+import { AIAssistantWidget } from "./components/AIAssistantWidget";
 
 const queryClient = new QueryClient();
 
@@ -39,6 +39,7 @@ const AppProviders = ({ children }: { children: React.ReactNode }) => (
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <AIAssistantWidget />
           {children}
         </TooltipProvider>
       </ProjectProvider>
@@ -66,14 +67,6 @@ const App = () => (
               <ProjectPage />
             </ProtectedRoute>
           } 
-        />
-        <Route
-          path="/personal-todo"
-          element={
-            <ProtectedRoute>
-              <PersonalTodo />
-            </ProtectedRoute>
-          }
         />
         <Route path="*" element={<NotFound />} />
       </Routes>

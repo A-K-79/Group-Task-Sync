@@ -9,6 +9,7 @@ import CreateTaskModal from '@/components/CreateTaskModal';
 import EditTaskModal from '@/components/EditTaskModal';
 import EditProjectModal from '@/components/EditProjectModal';
 import AddMemberModal from '@/components/AddMemberModal';
+import TaskDetailModal from '@/components/TaskDetailModal';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Plus, Users, Edit } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
@@ -25,7 +26,9 @@ const ProjectPage = () => {
   const [isEditTaskModalOpen, setIsEditTaskModalOpen] = useState(false);
   const [isEditProjectModalOpen, setIsEditProjectModalOpen] = useState(false);
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [projectMembers, setProjectMembers] = useState<{ id: string; name: string; email: string }[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -36,11 +39,18 @@ const ProjectPage = () => {
       if (currentProject) {
         setProject(currentProject);
         setIsAdmin(user?.id === currentProject.adminId);
+        // Keep detailTask updated with fresh project state
+        if (detailTask) {
+          const freshTask = currentProject.tasks.find(t => t.id === detailTask.id);
+          if (freshTask) {
+            setDetailTask(freshTask);
+          }
+        }
       } else {
         navigate('/dashboard');
       }
     }
-  }, [projectId, projects, navigate, user]);
+  }, [projectId, projects, navigate, user, detailTask]);
 
   // Get project members details
   useEffect(() => {
@@ -52,6 +62,11 @@ const ProjectPage = () => {
   const handleEditTask = (task: Task) => {
     setSelectedTask(task);
     setIsEditTaskModalOpen(true);
+  };
+
+  const handleSelectTask = (task: Task) => {
+    setDetailTask(task);
+    setIsDetailModalOpen(true);
   };
 
   const handleEditProject = () => {
@@ -110,19 +125,21 @@ const ProjectPage = () => {
             
             <div className="flex gap-2">
               {isAdmin && (
-                <Button 
-                  variant="outline" 
-                  onClick={() => setIsMemberModalOpen(true)}
-                >
-                  <Users size={16} className="mr-2" />
-                  Add Member
-                </Button>
+                <>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => setIsMemberModalOpen(true)}
+                  >
+                    <Users size={16} className="mr-2" />
+                    Add Member
+                  </Button>
+                  
+                  <Button onClick={() => setIsTaskModalOpen(true)}>
+                    <Plus size={16} className="mr-2" />
+                    New Task
+                  </Button>
+                </>
               )}
-              
-              <Button onClick={() => setIsTaskModalOpen(true)}>
-                <Plus size={16} className="mr-2" />
-                New Task
-              </Button>
             </div>
           </div>
         </div>
@@ -168,11 +185,17 @@ const ProjectPage = () => {
               {pendingTasks.length === 0 ? (
                 <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
                   <h3 className="text-lg font-medium mb-2">No pending tasks</h3>
-                  <p className="text-gray-600 mb-4">All tasks have been completed, or you haven't added any tasks yet.</p>
-                  <Button onClick={() => setIsTaskModalOpen(true)}>
-                    <Plus size={16} className="mr-2" />
-                    Add Task
-                  </Button>
+                  <p className="text-gray-600 mb-4">
+                    {isAdmin
+                      ? "All tasks have been completed, or you haven't added any tasks yet."
+                      : "No pending tasks assigned to you in this project yet."}
+                  </p>
+                  {isAdmin && (
+                    <Button onClick={() => setIsTaskModalOpen(true)}>
+                      <Plus size={16} className="mr-2" />
+                      Add Task
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -182,6 +205,7 @@ const ProjectPage = () => {
                       task={task} 
                       projectId={project.id} 
                       onEdit={handleEditTask}
+                      onClick={handleSelectTask}
                       isAdmin={isAdmin}
                     />
                   ))}
@@ -202,6 +226,7 @@ const ProjectPage = () => {
                       key={task.id} 
                       task={task} 
                       projectId={project.id}
+                      onClick={handleSelectTask}
                       isAdmin={isAdmin} 
                     />
                   ))}
@@ -232,6 +257,17 @@ const ProjectPage = () => {
           setIsEditTaskModalOpen(false);
           setSelectedTask(null);
         }} 
+      />
+
+      <TaskDetailModal
+        projectId={project.id}
+        projectAdminId={project.adminId}
+        task={detailTask}
+        isOpen={isDetailModalOpen}
+        onClose={() => {
+          setIsDetailModalOpen(false);
+          setDetailTask(null);
+        }}
       />
 
       <EditProjectModal 

@@ -1,21 +1,22 @@
-from django.urls import path
+from django.urls import re_path, path
 
 from . import views
 
 urlpatterns = [
-    path('auth/signup', views.signup),
-    path('auth/login', views.login),
-    path('auth/logout', views.logout),
-    path('auth/me', views.me),
-    path('projects', views.projects),
-    path('projects/<int:project_id>', views.project_update),
-    path('projects/<int:project_id>/add-member', views.project_add_member),
-    path('projects/<int:project_id>/tasks', views.project_create_task),
-    path('projects/<int:project_id>/tasks/<int:task_id>', views.project_task_update_delete),
-    path('projects/<int:project_id>/tasks/<int:task_id>/complete', views.project_task_complete),
-    path('personal-tasks', views.personal_tasks),
-    path('personal-tasks/<int:task_id>', views.personal_task_update_delete),
-    path('notifications', views.notifications),
-    path('notifications/<int:notification_id>/mark-read', views.mark_notification_read),
-    path('notifications/clear-read', views.clear_read_notifications),
+    re_path(r'^auth/signup/?$', views.signup),
+    re_path(r'^auth/login/?$', views.login),
+    re_path(r'^auth/logout/?$', views.logout),
+    re_path(r'^auth/me/?$', views.me),
+    re_path(r'^projects/?$', views.projects),
+    re_path(r'^projects/(?P<project_id>\d+)/?$', views.project_update),
+    re_path(r'^projects/(?P<project_id>\d+)/add-member/?$', views.project_add_member),
+    re_path(r'^projects/(?P<project_id>\d+)/tasks/?$', views.project_create_task),
+    re_path(r'^projects/(?P<project_id>\d+)/tasks/(?P<task_id>\d+)/?$', views.project_task_update_delete),
+    re_path(r'^projects/(?P<project_id>\d+)/tasks/(?P<task_id>\d+)/complete/?$', views.project_task_complete),
+    re_path(r'^projects/(?P<project_id>\d+)/tasks/(?P<task_id>\d+)/subtasks/?$', views.project_task_create_subtask),
+    re_path(r'^projects/(?P<project_id>\d+)/tasks/(?P<task_id>\d+)/subtasks/(?P<subtask_id>\d+)/?$', views.project_task_subtask_update_delete),
+    re_path(r'^notifications/?$', views.notifications),
+    re_path(r'^notifications/(?P<notification_id>\d+)/mark-read/?$', views.mark_notification_read),
+    re_path(r'^notifications/clear-read/?$', views.clear_read_notifications),
+    re_path(r'^assistant/chat/?$', views.assistant_chat),
 ]
