@@ -40,6 +40,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
   if (!task) return null;
 
+  const isAdmin = Boolean(user && user.id === projectAdminId);
   const subtasks: Subtask[] = task.subtasks || [];
   const completedCount = subtasks.filter(s => s.completed).length;
   const progressPercent = subtasks.length > 0 ? Math.round((completedCount / subtasks.length) * 100) : 0;
@@ -141,7 +142,6 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               </p>
             ) : (
               subtasks.map(subtask => {
-                const isAdmin = Boolean(user && user.id === projectAdminId);
                 const canModify = Boolean(user && user.id === subtask.createdBy);
                 const isEditing = editingSubtaskId === subtask.id;
 
