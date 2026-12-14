@@ -192,7 +192,7 @@ def _call_gemini_api(api_key: str, model: str, payload: dict) -> dict:
         data=body,
         headers={'Content-Type': 'application/json'}
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode('utf-8'))
 
 
