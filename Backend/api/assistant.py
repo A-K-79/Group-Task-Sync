@@ -100,6 +100,8 @@ def execute_tool(tool_name: str, args: Dict[str, Any], user: User, request_conte
             project = Project.objects.filter(id=project_id, members=user).first()
             if not project:
                 return {"status": "error", "message": "Project not found or user is not a member."}
+            if not (project.admin_id == user.id or user.is_staff or user.is_superuser):
+                return {"status": "error", "message": "Permission Denied: Only Project Admins can list project members."}
             members = [{"id": m.id, "name": m.first_name, "email": m.email} for m in project.members.all()]
             return {"status": "success", "project_id": project_id, "project_name": project.name, "members": members}
 
@@ -209,9 +211,23 @@ def process_assistant_chat(user: User, chat_messages: List[Dict[str, str]], requ
         }
 
     # Model default: gemini-2.5-flash (or user-specified via GEMINI_MODEL)
-    model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
 
-    is_admin = user.is_staff or user.is_superuser
+    is_admin = (
+        user.is_staff
+        or user.is_superuser
+        or Project.objects.filter(admin=user).exists()
+    )
+
+    allowed_tool_names = (
+        {"get_my_workload", "list_project_members", "create_task"}
+        if is_admin
+        else {"get_my_workload", "create_subtask", "toggle_subtask"}
+    )
+    allowed_declarations = [
+        decl for decl in GEMINI_FUNCTION_DECLARATIONS
+        if decl["name"] in allowed_tool_names
+    ]
 
     system_instruction_text = (
         f"You are Group Task Sync AI Assistant for user '{user.first_name}'.\n"
@@ -251,7 +267,7 @@ def process_assistant_chat(user: User, chat_messages: List[Dict[str, str]], requ
         },
         "tools": [
             {
-                "functionDeclarations": GEMINI_FUNCTION_DECLARATIONS
+                "functionDeclarations": allowed_declarations
             }
         ]
     }
