@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProjects } from '@/contexts/ProjectContext';
 import { apiRequest } from '@/lib/api';
-import { Bot, Sparkles, X, Send, Loader2, CheckCircle2, UserCheck, RefreshCw } from 'lucide-react';
+import { Bot, Sparkles, X, Send, Loader2, CheckCircle2, XCircle, UserCheck, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
@@ -195,18 +195,27 @@ export const AIAssistantWidget: React.FC = () => {
 
                   {msg.actions && msg.actions.length > 0 && (
                     <div className="mt-2.5 pt-2 border-t border-border/50 space-y-1">
-                      {msg.actions.map((act, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center gap-1.5 text-[11px] text-muted-foreground bg-muted/50 rounded px-2 py-1"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                          <span className="font-mono text-[10px] uppercase font-bold text-foreground">
-                            {act.tool}:
-                          </span>
-                          <span className="truncate">{act.result?.message || 'Executed'}</span>
-                        </div>
-                      ))}
+                      {msg.actions.map((act, idx) => {
+                        const isError = act.result?.status === 'error';
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-1.5 text-[11px] rounded px-2 py-1 ${
+                              isError ? 'text-red-600 bg-red-50 dark:bg-red-950/30' : 'text-muted-foreground bg-muted/50'
+                            }`}
+                          >
+                            {isError ? (
+                              <XCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                            )}
+                            <span className="font-mono text-[10px] uppercase font-bold text-foreground">
+                              {act.tool}:
+                            </span>
+                            <span className="truncate">{act.result?.message || 'Executed'}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
