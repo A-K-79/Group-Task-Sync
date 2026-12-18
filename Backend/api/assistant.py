@@ -260,49 +260,50 @@ def process_assistant_chat(user: User, chat_messages: List[Dict[str, str]], requ
             "parts": [{"text": "Hello"}]
         })
 
-    payload = {
-        "contents": contents,
-        "systemInstruction": {
-            "parts": [{"text": system_instruction_text}]
-        },
-        "tools": [
-            {
-                "functionDeclarations": allowed_declarations
-            }
-        ]
-    }
-
     try:
-        data = _call_gemini_api(api_key, model_name, payload)
-
-        candidates = data.get("candidates", [])
-        if not candidates:
-            return {
-                "reply": "No response returned by Gemini model.",
-                "actions": [],
-                "data_changed": False
-            }
-
-        candidate = candidates[0]
-        content_obj = candidate.get("content", {})
-        parts = content_obj.get("parts", [])
-
-        # Check for function calls
-        function_calls = [p.get("functionCall") for p in parts if "functionCall" in p]
-
         action_results = []
         data_changed = False
+        final_content = ""
 
-        if function_calls:
-            # Model requested one or more tool calls. Append model's response parts to contents
+        for _ in range(5):
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+                    "parts": [{"text": system_instruction_text}]
+                },
+                "tools": [
+                    {
+                        "functionDeclarations": allowed_declarations
+                    }
+                ]
+            }
+
+            data = _call_gemini_api(api_key, model_name, payload)
+            candidates = data.get("candidates", [])
+            if not candidates:
+                if not action_results:
+                    return {
+                        "reply": "No response returned by Gemini model.",
+                        "actions": [],
+                        "data_changed": False
+                    }
+                break
+
+            content_obj = candidates[0].get("content", {})
+            parts = content_obj.get("parts", [])
+            function_calls = [p.get("functionCall") for p in parts if "functionCall" in p]
+
+            if not function_calls:
+                text_segments = [p.get("text", "") for p in parts if "text" in p]
+                final_content = "\n".join(text_segments).strip()
+                break
+
             contents.append(content_obj)
-
             tool_response_parts = []
             for fc in function_calls:
                 tool_name = fc.get("name")
                 args = _tool_arguments(fc.get("args", {}))
 
-                # Execute tool
                 res = execute_tool(tool_name, args, user, request_context)
                 action_results.append({"tool": tool_name, "args": args, "result": res})
                 if res.get("status") == "success" and tool_name in ("create_task", "create_subtask", "toggle_subtask"):
@@ -315,30 +316,10 @@ def process_assistant_chat(user: User, chat_messages: List[Dict[str, str]], requ
                     }
                 })
 
-            # Send tool execution results back as a 'user' turn in Gemini
             contents.append({
                 "role": "user",
                 "parts": tool_response_parts
             })
-
-            followup_payload = {
-                "contents": contents,
-                "systemInstruction": {
-                    "parts": [{"text": system_instruction_text}]
-                }
-            }
-
-            f_data = _call_gemini_api(api_key, model_name, followup_payload)
-            f_candidates = f_data.get("candidates", [])
-            if f_candidates:
-                f_parts = f_candidates[0].get("content", {}).get("parts", [])
-                text_segments = [p.get("text", "") for p in f_parts if "text" in p]
-                final_content = "\n".join(text_segments).strip()
-            else:
-                final_content = "Action completed."
-        else:
-            text_segments = [p.get("text", "") for p in parts if "text" in p]
-            final_content = "\n".join(text_segments).strip()
 
         if not final_content and action_results:
             final_content = "I have processed your request."
